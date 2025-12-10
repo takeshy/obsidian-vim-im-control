@@ -128,11 +128,30 @@ export default class VimImSwitcher extends Plugin {
 		}
 
 		// run commands when vim mode has changed
-		editor.on("vim-mode-change", (modeObj: any) => {
+		// "vim-mode-change" is a custom event from the Vim plugin, not in CodeMirror types
+		(editor as any).on("vim-mode-change", (modeObj: any) => {
 			if (modeObj) {
 				this.onVimModeChanged(modeObj);
 			}
 		});
+
+		// Handle Ctrl+[ as Escape (Linux only)
+		if (process.platform === "linux") {
+			const editorEl = (editor as any).getWrapperElement?.() || view.contentEl;
+			editorEl.addEventListener("keydown", (e: KeyboardEvent) => {
+				if (e.key === "[" && e.ctrlKey && !e.altKey && !e.metaKey) {
+					e.preventDefault();
+					e.stopPropagation();
+
+					const cm = (editor as any);
+					const CodeMirror = (window as any).CodeMirror;
+					if (CodeMirror?.Vim && cm.state?.vim?.insertMode) {
+						CodeMirror.Vim.exitInsertMode(cm);
+					}
+				}
+			}, true);
+		}
+
 		this.editorSet.add(editor);
 		console.debug("vim-mode-change event registered");
 	}

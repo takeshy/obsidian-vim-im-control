@@ -1,6 +1,12 @@
 # Vim IM Control for Obsidian
 
+> **⚠️ Important: Restart Obsidian after installing or updating this plugin for changes to take effect.**
+
 Control Input Method (IM) when `InsertLeave` and `InsertEnter` in Vim mode. Supports macOS, Windows, and Linux.
+
+This is a fork of [hideakitai/obsidian-vim-im-control](https://github.com/hideakitai/obsidian-vim-im-control) with the following enhancement:
+
+- **Linux**: Added support for `Ctrl+[` as Escape key (fixes issue with fcitx5-skk where `Ctrl+[` outputs `;5u` instead of Escape)
 
 ## Usage
 
