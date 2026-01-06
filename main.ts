@@ -52,6 +52,7 @@ export default class VimImSwitcher extends Plugin {
 	private imToRestore = "";
 	private prevVimMode = "normal";
 	private editorSet = new WeakSet<CodeMirror.Editor>();
+	private escapeHandledByKeydown = false;
 
 	async onload() {
 		await this.loadSettings();
@@ -135,21 +136,63 @@ export default class VimImSwitcher extends Plugin {
 			}
 		});
 
-		// Handle Ctrl+[ as Escape (Linux only)
+		// Handle Escape and Ctrl+[ for Linux
+		// Capture Escape/Ctrl+[ before SKK processes it to prevent IM toggle issues
 		if (process.platform === "linux") {
 			const editorEl = (editor as any).getWrapperElement?.() || view.contentEl;
-			editorEl.addEventListener("keydown", (e: KeyboardEvent) => {
-				if (e.key === "[" && e.ctrlKey && !e.altKey && !e.metaKey) {
-					e.preventDefault();
-					e.stopPropagation();
+			editorEl.addEventListener(
+				"keydown",
+				(e: KeyboardEvent) => {
+					const cm = editor as any;
+					const isInsertMode = cm.state?.vim?.insertMode;
 
-					const cm = (editor as any);
-					const CodeMirror = (window as any).CodeMirror;
-					if (CodeMirror?.Vim && cm.state?.vim?.insertMode) {
-						CodeMirror.Vim.exitInsertMode(cm);
+					if (!isInsertMode) return;
+
+					const isEscape = e.key === "Escape";
+					const isCtrlBracket =
+						e.key === "[" && e.ctrlKey && !e.altKey && !e.metaKey;
+
+					if (isEscape || isCtrlBracket) {
+						// Immediately turn off IM before SKK processes the Escape key
+						// This prevents SKK from toggling Japanese input on
+						if (this.isOnInsertLeaveEnabled()) {
+							this.escapeHandledByKeydown = true;
+							if (this.isOnInsertEnterEnabled()) {
+								// Cache current IM state before turning off
+								if (this.settings.isAsync) {
+									this.runCommandAsync(this.setting.cmdGetCurrentIM).then(
+										(stdout: any) => {
+											this.imToRestore = stdout;
+											this.runCommandAsync(this.setting.cmdOnInsertLeave);
+										},
+									);
+								} else {
+									this.imToRestore = this.runCommandSync(
+										this.setting.cmdGetCurrentIM,
+									);
+									this.runCommandSync(this.setting.cmdOnInsertLeave);
+								}
+							} else {
+								if (this.settings.isAsync) {
+									this.runCommandAsync(this.setting.cmdOnInsertLeave);
+								} else {
+									this.runCommandSync(this.setting.cmdOnInsertLeave);
+								}
+							}
+						}
+
+						if (isCtrlBracket) {
+							e.preventDefault();
+							e.stopPropagation();
+							const CodeMirror = (window as any).CodeMirror;
+							if (CodeMirror?.Vim) {
+								CodeMirror.Vim.exitInsertMode(cm);
+							}
+						}
 					}
-				}
-			}, true);
+				},
+				true,
+			);
 		}
 
 		this.editorSet.add(editor);
@@ -167,10 +210,16 @@ export default class VimImSwitcher extends Plugin {
 	private onVimModeChanged(modeObj: any) {
 		switch (modeObj.mode) {
 			case "insert":
+				this.escapeHandledByKeydown = false;
 				this.onInsertEnter();
 				break;
 			default:
 				if (this.prevVimMode != "insert") {
+					break;
+				}
+				// Skip if already handled by keydown event (Linux Escape/Ctrl+[ handling)
+				if (this.escapeHandledByKeydown) {
+					this.escapeHandledByKeydown = false;
 					break;
 				}
 				if (this.settings.isAsync) {
